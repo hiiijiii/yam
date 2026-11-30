@@ -1,0 +1,1495 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>リハビリ管理＆AIバトルアプリ</title>
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm/vision_bundle.js" crossorigin="anonymous"></script>
+  <style>
+    :root {
+      --bg: #0b0f19;
+      --card: #161e2d;
+      --primary: #38bdf8;
+      --accent: #fbbf24;
+      --done: #f97316;
+      --text: #f8fafc;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      padding: 15px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      overflow-x: hidden;
+    }
+    .app-shell { width: 100%; max-width: 500px; display: flex; flex-direction: column; gap: 16px; }
+    header { text-align: center; padding: 6px 0; }
+    header h1 { font-size: 20px; color: var(--primary); font-weight: 800; letter-spacing: 0.5px; }
+
+    /* メインタブ切り替え */
+    .main-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      background: var(--card);
+      padding: 6px;
+      border-radius: 16px;
+      border: 1px solid #334155;
+    }
+    .tab-btn {
+      padding: 12px;
+      border: none;
+      border-radius: 12px;
+      background: transparent;
+      color: #94a3b8;
+      font-weight: 800;
+      font-size: 14px;
+      cursor: pointer;
+      transition: all 0.2s;
+    }
+    .tab-btn.active {
+      background: var(--primary);
+      color: #0b0f19;
+      box-shadow: 0 2px 8px rgba(56, 189, 248, 0.4);
+    }
+    .tab-btn.game-tab.active {
+      background: linear-gradient(135deg, #f97316, #ef4444);
+      color: #fff;
+      box-shadow: 0 2px 8px rgba(239, 68, 68, 0.4);
+    }
+    .view-section { display: none; flex-direction: column; gap: 16px; }
+    .view-section.active { display: flex; }
+
+    /* 管理画面カード共通 */
+    .calendar-section, .log-detail-section, .history-section, .select-section, .rehab-display, .game-card {
+      background: var(--card);
+      border-radius: 20px;
+      padding: 18px;
+      border: 1px solid #334155;
+      box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.3);
+    }
+    .cal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; color: var(--accent); }
+    .cal-title { font-size: 16px; font-weight: bold; display: flex; align-items: center; gap: 10px; }
+    .nav-btn {
+      background: #0b0f19;
+      border: 1px solid #334155;
+      color: var(--primary);
+      font-size: 13px;
+      font-weight: bold;
+      padding: 6px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      user-select: none;
+    }
+    .cal-hint {
+      font-size: 11px;
+      color: #94a3b8;
+      margin-bottom: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; }
+    .day {
+      aspect-ratio: 1;
+      background: #0b0f19;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      font-weight: bold;
+      cursor: pointer;
+      border: 1px solid #1e293b;
+      color: #cbd5e1;
+      user-select: none;
+      transition: all 0.2s;
+    }
+    .day.checked { background: var(--done); color: white; border-color: var(--accent); }
+    .day.selected { outline: 3px solid var(--primary); outline-offset: 2px; }
+    .day.today { border-color: var(--primary); color: var(--primary); background: #112240; }
+    .day.today.checked { background: var(--done); color: white; }
+    .day.loading { opacity: 0.5; pointer-events: none; }
+
+    /* 選択日の詳細カード */
+    .log-detail-section { display: none; border-color: var(--primary); background: #111a2e; }
+    .log-detail-header {
+      font-size: 15px;
+      font-weight: bold;
+      color: var(--primary);
+      margin-bottom: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .status-pill {
+      font-size: 11px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-weight: bold;
+    }
+    .status-pill.done { background: rgba(249, 115, 22, 0.2); color: #fb923c; border: 1px solid #f97316; }
+    .status-pill.empty { background: rgba(148, 163, 184, 0.15); color: #94a3b8; }
+
+    .pain-scale-container { margin-bottom: 14px; background: #0b0f19; padding: 12px; border-radius: 12px; border: 1px solid #1e293b; }
+    .pain-scale-title { font-size: 12px; color: var(--accent); font-weight: bold; margin-bottom: 8px; display: flex; justify-content: space-between; }
+    .pain-buttons { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; }
+    .pain-btn {
+      padding: 8px 0;
+      text-align: center;
+      background: #1e293b;
+      color: #94a3b8;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: bold;
+      cursor: pointer;
+      user-select: none;
+    }
+    .pain-btn.active { background: var(--done); color: white; border: 1px solid var(--accent); font-size: 14px; }
+    .log-detail-content { font-size: 14px; line-height: 1.6; color: #cbd5e1; margin-bottom: 12px; }
+    .log-detail-tag { display: inline-block; background: #1e293b; color: var(--accent); font-size: 12px; padding: 2px 8px; border-radius: 6px; margin-right: 5px; font-weight: bold; }
+
+    .detail-actions { display: flex; gap: 8px; }
+    .btn-save-day {
+      flex: 2;
+      padding: 10px;
+      background: #22c55e;
+      color: #0b0f19;
+      border: none;
+      border-radius: 10px;
+      font-weight: 800;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .btn-delete-day {
+      flex: 1;
+      padding: 10px;
+      background: rgba(239, 68, 68, 0.15);
+      color: #f87171;
+      border: 1px solid rgba(239, 68, 68, 0.4);
+      border-radius: 10px;
+      font-weight: bold;
+      font-size: 13px;
+      cursor: pointer;
+    }
+
+    /* 過去の記録一覧（タイムライン） */
+    .history-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    .history-header h3 {
+      font-size: 15px;
+      color: var(--accent);
+      font-weight: 800;
+    }
+    .history-filter {
+      background: #0b0f19;
+      color: #cbd5e1;
+      border: 1px solid #334155;
+      border-radius: 8px;
+      padding: 4px 8px;
+      font-size: 12px;
+      width: auto;
+      margin: 0;
+    }
+    .history-list {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      max-height: 340px;
+      overflow-y: auto;
+      padding-right: 2px;
+    }
+    .history-item {
+      background: #0b0f19;
+      border: 1px solid #1e293b;
+      border-left: 4px solid var(--done);
+      border-radius: 12px;
+      padding: 12px;
+      cursor: pointer;
+      transition: border-color 0.2s;
+    }
+    .history-item:hover { border-color: var(--primary); }
+    .history-item-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+    }
+    .history-date {
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--primary);
+    }
+    .pain-badge {
+      font-size: 11px;
+      font-weight: bold;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #1e293b;
+      color: #fbbf24;
+    }
+    .pain-badge.high { background: rgba(239, 68, 68, 0.2); color: #f87171; }
+    .pain-badge.low { background: rgba(34, 197, 94, 0.2); color: #4ade80; }
+    .history-meta {
+      font-size: 13px;
+      font-weight: bold;
+      color: #f8fafc;
+      margin-bottom: 4px;
+    }
+    .history-menu {
+      font-size: 12px;
+      color: #94a3b8;
+      line-height: 1.4;
+    }
+    .pain-mini-bar {
+      width: 100%;
+      height: 5px;
+      background: #1e293b;
+      border-radius: 3px;
+      margin-top: 8px;
+      overflow: hidden;
+    }
+    .pain-mini-fill {
+      height: 100%;
+      border-radius: 3px;
+    }
+    .empty-history {
+      text-align: center;
+      padding: 24px 10px;
+      color: #64748b;
+      font-size: 13px;
+    }
+
+    /* メニュー選択 */
+    label { display: block; font-size: 12px; color: #94a3b8; margin-bottom: 8px; font-weight: bold; }
+    select {
+      width: 100%;
+      padding: 14px;
+      border-radius: 12px;
+      background: #0b0f19;
+      border: 1px solid #334155;
+      color: white;
+      font-size: 15px;
+      margin-bottom: 15px;
+      outline: none;
+    }
+    select:disabled { opacity: 0.4; }
+    .rehab-display { display: none; }
+    .rehab-display h2 { margin-bottom: 15px; color: var(--primary); font-size: 18px; }
+    .menu-list { padding-left: 20px; margin-bottom: 20px; }
+    .menu-list li { margin-bottom: 10px; font-size: 14px; color: #cbd5e1; line-height: 1.5; }
+    .video-btn {
+      display: block;
+      width: 100%;
+      padding: 14px;
+      background: #ef4444;
+      color: white;
+      text-align: center;
+      text-decoration: none;
+      border-radius: 12px;
+      font-weight: bold;
+      margin-bottom: 10px;
+    }
+    .goto-game-btn {
+      display: block;
+      width: 100%;
+      padding: 14px;
+      background: linear-gradient(135deg, #f97316, #fbbf24);
+      color: #0b0f19;
+      text-align: center;
+      border: none;
+      border-radius: 12px;
+      font-weight: 900;
+      font-size: 15px;
+      cursor: pointer;
+    }
+
+    /* AIゲーム画面スタイル */
+    .panel-group { display: flex; justify-content: center; gap: 6px; margin-bottom: 10px; flex-wrap: wrap; }
+    .btn-toggle {
+      background: #0b0f19;
+      color: #cbd5e1;
+      border: 1px solid #334155;
+      padding: 7px 11px;
+      border-radius: 14px;
+      font-weight: bold;
+      cursor: pointer;
+      font-size: 12px;
+    }
+    .btn-toggle.active-exercise { background: #22c55e; color: #0b0f19; border-color: #22c55e; }
+    .btn-toggle.active-mode { background: var(--primary); color: #0b0f19; border-color: var(--primary); }
+    .btn-toggle.vs-btn.active-mode { background: #ec4899; color: #fff; border-color: #ec4899; }
+
+    .btn-main {
+      width: 100%;
+      background: linear-gradient(135deg, #f97316, #ea580c);
+      color: white;
+      border: none;
+      padding: 12px 20px;
+      border-radius: 14px;
+      font-size: 16px;
+      font-weight: 900;
+      margin-bottom: 12px;
+      cursor: pointer;
+      box-shadow: 0 4px 10px rgba(249, 115, 22, 0.3);
+    }
+    .btn-main:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    .view-box {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 4/3;
+      background: #000;
+      border-radius: 14px;
+      overflow: hidden;
+      border: 2px solid #334155;
+    }
+    video, canvas { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; }
+
+    .aura-effect {
+      position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+      box-shadow: inset 0 0 50px #ffeb3b, inset 0 0 100px #ff9800;
+      border: 6px solid #ffeb3b; opacity: 0; pointer-events: none; z-index: 4;
+      transition: opacity 0.3s;
+    }
+    .aura-effect.active { opacity: 1; animation: pulse 0.6s infinite alternate; }
+    @keyframes pulse {
+      from { box-shadow: inset 0 0 30px #ffeb3b, inset 0 0 60px #ff9800; }
+      to { box-shadow: inset 0 0 70px #ffff00, inset 0 0 120px #ff3d00; }
+    }
+
+    .divider {
+      position: absolute; top: 0; bottom: 0; left: 50%;
+      width: 4px; background: rgba(255,255,255,0.6);
+      transform: translateX(-50%); z-index: 3; display: none;
+    }
+    .msg {
+      position: absolute; top: 8px; left: 8px; right: 8px;
+      background: rgba(0,0,0,0.8); color: #fff; padding: 7px 10px;
+      border-radius: 8px; font-weight: bold; font-size: 13px; z-index: 5; text-align: center;
+    }
+    .ninja-overlay {
+      position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(0);
+      background: rgba(229, 57, 53, 0.95); color: #fff; padding: 14px 22px; border-radius: 15px;
+      font-size: 1.5rem; font-weight: 900; z-index: 20; border: 3px solid #fff; text-align: center;
+      transition: transform 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+    }
+    .ninja-overlay.active { transform: translate(-50%, -50%) scale(1.05); }
+
+    .combo-banner {
+      position: absolute; top: 40%; left: 50%; transform: translate(-50%, -50%) scale(0);
+      color: #ffeb3b; font-size: 1.9rem; font-weight: 900; font-style: italic;
+      text-shadow: 0 0 10px #ff1744, 3px 3px 0px #000;
+      pointer-events: none; z-index: 10; transition: transform 0.15s; white-space: nowrap;
+    }
+    .combo-banner.active { transform: translate(-50%, -50%) scale(1.2); }
+
+    .kamehameha-banner {
+      position: absolute; top: 45%; left: 50%; width: 92%; transform: translate(-50%, -50%) scale(0);
+      color: #80d8ff; font-size: 1.7rem; font-weight: 900; font-style: italic; text-align: center;
+      text-shadow: 0 0 15px #00b0ff, 0 0 30px #00b0ff, 3px 3px 0px #000;
+      pointer-events: none; z-index: 25; transition: transform 0.2s;
+    }
+    .kamehameha-banner.active { transform: translate(-50%, -50%) scale(1.1); }
+
+    .win-banner {
+      position: absolute; top: 50%; left: 50%; width: 88%; transform: translate(-50%, -50%) scale(0);
+      background: rgba(0, 0, 0, 0.92); color: #ffeb3b; padding: 18px; border-radius: 18px;
+      font-size: 1.6rem; font-weight: 900; z-index: 30; border: 3px solid #ff1744; text-align: center;
+      transition: transform 0.2s;
+    }
+    .win-banner.active { transform: translate(-50%, -50%) scale(1); }
+
+    .gauge-container { width: 100%; height: 14px; background: #0b0f19; margin-top: 10px; border-radius: 7px; overflow: hidden; border: 1px solid #334155; }
+    .gauge-bar { width: 0%; height: 100%; background: linear-gradient(90deg, #f97316, #facc15); transition: width 0.3s; }
+
+    .stats { display: flex; justify-content: space-between; gap: 8px; margin-top: 10px; }
+    .stat-card { background: #0b0f19; padding: 8px; border-radius: 12px; border: 1px solid #334155; flex: 1; text-align: center; }
+    .stat-card.p1 { border-top: 4px solid #ef4444; }
+    .stat-card.p2 { border-top: 4px solid #38bdf8; transition: opacity 0.3s; }
+    .stat-label { font-size: 11px; color: #94a3b8; }
+    .stat-num { font-size: 22px; font-weight: 900; color: var(--primary); }
+
+    .save-game-btn {
+      width: 100%;
+      margin-top: 12px;
+      padding: 12px;
+      background: #22c55e;
+      color: #0b0f19;
+      border: none;
+      border-radius: 12px;
+      font-weight: 900;
+      font-size: 14px;
+      cursor: pointer;
+    }
+  </style>
+</head>
+<body>
+
+<div class="app-shell">
+  <header><h1>リハビリ管理＆AIバトル</h1></header>
+
+  <!-- 画面切り替えタブ -->
+  <div class="main-tabs">
+    <button id="tabManageBtn" class="tab-btn active" onclick="switchTab('manage')">📅 リハビリ管理</button>
+    <button id="tabGameBtn" class="tab-btn game-tab" onclick="switchTab('game')">🔥 AIバトルゲーム</button>
+  </div>
+
+  <!-- ================= 1. リハビリ管理セクション ================= -->
+  <div id="manageSection" class="view-section active">
+    <div class="calendar-section">
+      <div class="cal-header">
+        <button class="nav-btn" onclick="changeMonth(-1)">◀ 前月</button>
+        <div class="cal-title"><span id="monthName"></span></div>
+        <button class="nav-btn" onclick="changeMonth(1)">次月 ▶</button>
+      </div>
+      <div class="cal-hint">
+        <span>日付タップで記録を確認・編集</span>
+        <span style="color: var(--accent); font-weight: bold;">記録日数: <span id="streakCount">0 Days</span></span>
+      </div>
+      <div id="calendarGrid" class="grid"></div>
+    </div>
+
+    <!-- 選択した日付の詳細表示 & 痛み記録カード -->
+    <div id="logDetailCard" class="log-detail-section">
+      <div class="log-detail-header">
+        <span id="logDetailDate">📅 日付を選択してください</span>
+        <span id="logStatusPill" class="status-pill empty">未記録</span>
+      </div>
+      <div class="pain-scale-container">
+        <div class="pain-scale-title">
+          <span>痛みの強さ（1:無〜10:激痛）</span>
+          <span id="painScaleLabel" style="color:var(--primary)">未選択</span>
+        </div>
+        <div class="pain-buttons">
+          <div class="pain-btn" onclick="setPainScore(1)">1</div>
+          <div class="pain-btn" onclick="setPainScore(2)">2</div>
+          <div class="pain-btn" onclick="setPainScore(3)">3</div>
+          <div class="pain-btn" onclick="setPainScore(4)">4</div>
+          <div class="pain-btn" onclick="setPainScore(5)">5</div>
+          <div class="pain-btn" onclick="setPainScore(6)">6</div>
+          <div class="pain-btn" onclick="setPainScore(7)">7</div>
+          <div class="pain-btn" onclick="setPainScore(8)">8</div>
+          <div class="pain-btn" onclick="setPainScore(9)">9</div>
+          <div class="pain-btn" onclick="setPainScore(10)">10</div>
+        </div>
+      </div>
+      <div id="logDetailContent" class="log-detail-content"></div>
+      <div class="detail-actions">
+        <button class="btn-save-day" onclick="saveSelectedDayRecord()">✅ この日の実施を記録・更新</button>
+        <button id="deleteDayBtn" class="btn-delete-day" onclick="deleteSelectedDayRecord()">🗑️ 削除</button>
+      </div>
+    </div>
+
+    <!-- 過去の記録一覧（タイムライン） -->
+    <div class="history-section">
+      <div class="history-header">
+        <h3>📜 過去の記録一覧</h3>
+        <select id="historyFilter" class="history-filter" onchange="renderHistoryList()">
+          <option value="all">すべて表示</option>
+          <option value="month">表示中の月のみ</option>
+        </select>
+      </div>
+      <div id="historyList" class="history-list"></div>
+    </div>
+
+    <!-- 部位・症状別メニュー選択 -->
+    <div class="select-section">
+      <label>1. 部位を選択</label>
+      <select id="partSel"><option value="">-- 読み込み中... --</option></select>
+
+      <label>2. ケガ・症状を選択</label>
+      <select id="injurySel" disabled><option value="">-- 先に部位を選択 --</option></select>
+    </div>
+
+    <div id="display" class="rehab-display">
+      <h2 id="injuryTitle"></h2>
+      <div style="font-weight: bold; font-size: 13px; color: var(--accent); margin-bottom: 10px;">【推奨トレーニング】</div>
+      <ul id="menuList" class="menu-list"></ul>
+      <a id="videoLink" class="video-btn" target="_blank" rel="noopener noreferrer">▶ 動画解説（YouTube）を見る</a>
+      <button class="goto-game-btn" onclick="switchTab('game')">🔥 AIゲームでトレーニングする！</button>
+    </div>
+  </div>
+
+  <!-- ================= 2. AIリハビリゲームセクション ================= -->
+  <div id="gameSection" class="view-section">
+    <div class="game-card">
+      <div class="panel-group">
+        <button id="exSquat" class="btn-toggle active-exercise">🦵 スクワット</button>
+        <button id="exPushup" class="btn-toggle">💪 腕立て伏せ</button>
+        <button id="exSitup" class="btn-toggle">🧘 腹筋</button>
+        <button id="exHighKnee" class="btn-toggle">🏃 腿上げジャンプ</button>
+      </div>
+
+      <div class="panel-group">
+        <button id="normalModeBtn" class="btn-toggle active-mode">通常1人</button>
+        <button id="challengeModeBtn" class="btn-toggle">30秒アタック</button>
+        <button id="vsModeBtn" class="btn-toggle vs-btn">⚔️ 2人同時対戦</button>
+      </div>
+
+      <button id="startBtn" class="btn-main" disabled>AIモデル読み込み中...</button>
+
+      <div class="view-box">
+        <video id="webcam" playsinline autoplay muted></video>
+        <canvas id="canvas"></canvas>
+        <div id="aura" class="aura-effect"></div>
+        <div id="divider" class="divider"></div>
+        <div id="msg" class="msg">AIモデル準備中...</div>
+        <div id="ninjaBox" class="ninja-overlay">🥷 忍びの術！<br><span id="ninjaTimer">3</span>秒キープ！</div>
+        <div id="comboBanner" class="combo-banner">🔥 COMBO x3 !!</div>
+        <div id="kamehamehaBanner" class="kamehameha-banner">🖐️💥 かめはめ波ーーーーーっ！！！</div>
+        <div id="winBanner" class="win-banner">👑 1P WIN!!<br><span style="font-size:1rem; color:#fff;">かめはめ波でノックアウト！</span></div>
+      </div>
+
+      <div class="gauge-container">
+        <div id="gaugeBar" class="gauge-bar"></div>
+      </div>
+
+      <div class="stats">
+        <div id="p1Card" class="stat-card p1">
+          <div class="stat-label" id="p1Label">1P 回数</div>
+          <div id="countP1" class="stat-num" style="color: #ef4444;">0</div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-label">残り時間</div>
+          <div id="timer" class="stat-num" style="color: #fbbf24;">--</div>
+        </div>
+        <div id="p2Card" class="stat-card p2" style="opacity: 0.3;">
+          <div class="stat-label" id="p2Label">2P (対戦用)</div>
+          <div id="countP2" class="stat-num" style="color: #38bdf8;">0</div>
+        </div>
+      </div>
+
+      <button id="saveGameBtn" class="save-game-btn" onclick="recordGameToToday()">✅ 今日のカレンダーに運動記録を保存</button>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 管理機能スクリプト ================= -->
+<script>
+  var db = {};
+  var userLogs = {};
+  var viewYear = new Date().getFullYear();
+  var viewMonth = new Date().getMonth() + 1;
+  var activeDateKey = null;
+
+  var fallbackDb = {
+    "膝（ひざ）": {
+      "ジャンパー膝・オスグッド": ["スクワット（浅め・ゆっくり10回）", "太もも前ストレッチ30秒"],
+      "前十字靭帯リハビリ": ["スクワット10回×2セット", "片足バランス練習"]
+    },
+    "腰・体幹": {
+      "腰痛予防・体幹強化": ["腹筋（クランチ）10回", "腿上げジャンプ10回"]
+    },
+    "肩・腕": {
+      "肩関節の安定化": ["膝つき腕立て伏せ10回", "肩甲骨寄せストレッチ"]
+    }
+  };
+
+  function switchTab(tab) {
+    document.getElementById('manageSection').classList.toggle('active', tab === 'manage');
+    document.getElementById('gameSection').classList.toggle('active', tab === 'game');
+    document.getElementById('tabManageBtn').classList.toggle('active', tab === 'manage');
+    document.getElementById('tabGameBtn').classList.toggle('active', tab === 'game');
+  }
+
+  function changeMonth(diff) {
+    viewMonth += diff;
+    if (viewMonth < 1) { viewMonth = 12; viewYear--; }
+    else if (viewMonth > 12) { viewMonth = 1; viewYear++; }
+    renderCalendar();
+    renderHistoryList();
+  }
+
+  function updateStreakCount() {
+    document.getElementById('streakCount').innerText = Object.keys(userLogs).length + " Days";
+  }
+
+  // 痛みスコア設定
+  function setPainScore(score) {
+    if (!activeDateKey) return;
+    var partVal = document.getElementById("partSel").value;
+    var injuryVal = document.getElementById("injurySel").value;
+    var menuItems = [];
+    document.querySelectorAll("#menuList li").forEach(function(li) { menuItems.push(li.innerText); });
+    var menuVal = menuItems.join(" / ");
+
+    if (!userLogs[activeDateKey]) {
+      userLogs[activeDateKey] = { part: partVal, injury: injuryVal, menu: menuVal, pain: String(score) };
+    } else {
+      userLogs[activeDateKey].pain = String(score);
+    }
+
+    renderCalendar();
+    renderHistoryList();
+    showLogDetail(activeDateKey);
+    saveCurrentLogToServer(activeDateKey, true);
+  }
+
+  // 選択した日付の記録を保存・上書き更新
+  function saveSelectedDayRecord() {
+    if (!activeDateKey) return;
+    var partVal = document.getElementById("partSel").value;
+    var injuryVal = document.getElementById("injurySel").value;
+    var menuItems = [];
+    document.querySelectorAll("#menuList li").forEach(function(li) { menuItems.push(li.innerText); });
+    var menuVal = menuItems.join(" / ");
+
+    var existing = userLogs[activeDateKey] || {};
+    userLogs[activeDateKey] = {
+      part: partVal || existing.part || "リハビリ実施",
+      injury: injuryVal || existing.injury || "自主トレーニング",
+      menu: menuVal || existing.menu || "実施完了",
+      pain: existing.pain || ""
+    };
+
+    renderCalendar();
+    renderHistoryList();
+    showLogDetail(activeDateKey);
+    saveCurrentLogToServer(activeDateKey, true);
+  }
+
+  // 選択した日付の記録を削除
+  function deleteSelectedDayRecord() {
+    if (!activeDateKey || !userLogs[activeDateKey]) return;
+    delete userLogs[activeDateKey];
+    renderCalendar();
+    renderHistoryList();
+    showLogDetail(activeDateKey);
+    saveCurrentLogToServer(activeDateKey, false);
+  }
+
+  // 選択日の詳細カード表示（タップしても消えない安全設計）
+  function showLogDetail(dateKey) {
+    activeDateKey = dateKey;
+    var card = document.getElementById('logDetailCard');
+    var title = document.getElementById('logDetailDate');
+    var pill = document.getElementById('logStatusPill');
+    var content = document.getElementById('logDetailContent');
+    var delBtn = document.getElementById('deleteDayBtn');
+
+    title.innerText = "📅 " + dateKey + " の記録";
+    var currentPain = (userLogs[dateKey] && userLogs[dateKey].pain) ? userLogs[dateKey].pain : null;
+
+    document.querySelectorAll('.pain-btn').forEach(function(btn) {
+      btn.classList.toggle('active', btn.innerText === String(currentPain));
+    });
+    document.getElementById('painScaleLabel').innerText = currentPain ? ("レベル " + currentPain) : "未選択";
+
+    if (userLogs[dateKey]) {
+      pill.innerText = "記録あり";
+      pill.className = "status-pill done";
+      delBtn.style.display = "block";
+
+      var log = userLogs[dateKey];
+      var partText = log.part ? log.part : '未指定';
+      var injuryText = log.injury ? log.injury : 'リハビリ実施';
+      var menuText = log.menu ? log.menu : '';
+
+      content.innerHTML =
+        '<div><span class="log-detail-tag">部位</span><b>' + partText + '</b></div>' +
+        '<div style="margin-top:5px;"><span class="log-detail-tag">内容</span><b>' + injuryText + '</b></div>' +
+        (menuText ? '<div style="margin-top:8px; padding-top:8px; border-top:1px dashed #334155; font-size:13px; color:#94a3b8;">実施メニュー: ' + menuText + '</div>' : '');
+    } else {
+      pill.innerText = "未記録";
+      pill.className = "status-pill empty";
+      delBtn.style.display = "none";
+      content.innerHTML = '<span style="color:#94a3b8; font-size:13px;">まだ記録がありません。上の痛み数字を押すか、「この日の実施を記録」ボタンで保存できます。</span>';
+    }
+    card.style.display = 'block';
+
+    document.querySelectorAll('.day').forEach(function(el) { el.classList.remove('selected'); });
+    var selElem = document.getElementById("day-" + dateKey);
+    if (selElem) selElem.classList.add('selected');
+  }
+
+  // 過去の記録一覧を描画（新しい順）
+  function renderHistoryList() {
+    var listEl = document.getElementById('historyList');
+    var filterVal = document.getElementById('historyFilter').value;
+    var keys = Object.keys(userLogs);
+
+    if (filterVal === 'month') {
+      var prefix = viewYear + '-' + viewMonth + '-';
+      keys = keys.filter(function(k) { return k.indexOf(prefix) === 0; });
+    }
+
+    // 日付の新しい順にソート
+    keys.sort(function(a, b) {
+      var pa = a.split('-').map(Number);
+      var pb = b.split('-').map(Number);
+      var da = new Date(pa[0], pa[1] - 1, pa[2]);
+      var dbDate = new Date(pb[0], pb[1] - 1, pb[2]);
+      return dbDate - da;
+    });
+
+    if (keys.length === 0) {
+      listEl.innerHTML = '<div class="empty-history">まだ記録がありません。<br>カレンダーの日付を選ぶか、AIゲームで運動して記録しましょう！</div>';
+      return;
+    }
+
+    listEl.innerHTML = '';
+    keys.forEach(function(dateKey) {
+      var log = userLogs[dateKey];
+      var painNum = parseInt(log.pain, 10);
+      var painBadgeHtml = '';
+      var painBarHtml = '';
+
+      if (!isNaN(painNum) && painNum >= 1) {
+        var badgeClass = painNum >= 7 ? 'high' : (painNum <= 3 ? 'low' : '');
+        var barColor = painNum >= 7 ? '#ef4444' : (painNum >= 4 ? '#f59e0b' : '#22c55e');
+        painBadgeHtml = '<span class="pain-badge ' + badgeClass + '">痛み: ' + painNum + ' / 10</span>';
+        painBarHtml = '<div class="pain-mini-bar"><div class="pain-mini-fill" style="width:' + (painNum * 10) + '%; background:' + barColor + ';"></div></div>';
+      } else {
+        painBadgeHtml = '<span class="pain-badge">痛み記録なし</span>';
+      }
+
+      var item = document.createElement('div');
+      item.className = 'history-item';
+      item.innerHTML =
+        '<div class="history-item-top">' +
+          '<span class="history-date">📅 ' + dateKey + '</span>' +
+          painBadgeHtml +
+        '</div>' +
+        '<div class="history-meta">' + (log.part || '全身') + ' / ' + (log.injury || 'トレーニング') + '</div>' +
+        '<div class="history-menu">' + (log.menu || '実施済み') + '</div>' +
+        painBarHtml;
+
+      item.onclick = function() {
+        var parts = dateKey.split('-').map(Number);
+        viewYear = parts[0];
+        viewMonth = parts[1];
+        renderCalendar();
+        showLogDetail(dateKey);
+        document.getElementById('logDetailCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      };
+
+      listEl.appendChild(item);
+    });
+  }
+
+  function saveCurrentLogToServer(dateKey, isChecked) {
+    var log = userLogs[dateKey] || {};
+    var partVal = log.part || "";
+    var injuryVal = log.injury || "";
+    var menuVal = log.menu || "";
+    var painVal = log.pain || "";
+
+    try { localStorage.setItem('rehab_logs_backup', JSON.stringify(userLogs)); } catch(e){}
+
+    if (typeof google !== 'undefined' && google.script && google.script.run) {
+      var dayElem = document.getElementById("day-" + dateKey);
+      if (dayElem) dayElem.classList.add('loading');
+
+      google.script.run
+        .withSuccessHandler(function(jsonLogs) {
+          if (dayElem) dayElem.classList.remove('loading');
+          if (jsonLogs) {
+            try {
+              userLogs = JSON.parse(jsonLogs);
+              renderCalendar();
+              renderHistoryList();
+            } catch(e){}
+          }
+        })
+        .withFailureHandler(function() {
+          if (dayElem) dayElem.classList.remove('loading');
+        })
+        .toggleLog(dateKey, isChecked, partVal, injuryVal, menuVal, painVal);
+    }
+  }
+
+  function renderCalendar() {
+    var realToday = new Date();
+    var realY = realToday.getFullYear();
+    var realM = realToday.getMonth() + 1;
+    var realD = realToday.getDate();
+
+    document.getElementById('monthName').innerText = viewYear + "." + viewMonth;
+    var grid = document.getElementById('calendarGrid');
+    var lastDay = new Date(viewYear, viewMonth, 0).getDate();
+
+    grid.innerHTML = '';
+    for (var i = 1; i <= lastDay; i++) {
+      (function(dNum) {
+        var dateKey = viewYear + "-" + viewMonth + "-" + dNum;
+        var isToday = (dNum === realD && viewMonth === realM && viewYear === realY);
+
+        var day = document.createElement('div');
+        day.className = 'day' + (isToday ? ' today' : '') + (userLogs[dateKey] ? ' checked' : '') + (activeDateKey === dateKey ? ' selected' : '');
+        day.innerText = dNum;
+        day.id = "day-" + dateKey;
+
+        // タップ時は必ずその日の記録を表示（うっかり削除を防止）
+        day.onclick = function() {
+          showLogDetail(dateKey);
+        };
+        grid.appendChild(day);
+      })(i);
+    }
+    updateStreakCount();
+  }
+
+  function renderDropdowns() {
+    var pSel = document.getElementById("partSel");
+    var iSel = document.getElementById("injurySel");
+    var disp = document.getElementById("display");
+
+    pSel.innerHTML = '<option value="">-- 選択してください --</option>';
+    for (var p in db) {
+      var opt = document.createElement("option");
+      opt.value = p;
+      opt.textContent = p;
+      pSel.appendChild(opt);
+    }
+
+    pSel.onchange = function() {
+      iSel.innerHTML = '<option value="">-- ケガ・症状を選択 --</option>';
+      disp.style.display = "none";
+      if (!this.value || !db[this.value]) {
+        iSel.disabled = true;
+        return;
+      }
+      for (var i in db[this.value]) {
+        var opt = document.createElement("option");
+        opt.value = i;
+        opt.textContent = i;
+        iSel.appendChild(opt);
+      }
+      iSel.disabled = false;
+    };
+
+    iSel.onchange = function() {
+      if (!this.value || !db[pSel.value] || !db[pSel.value][this.value]) {
+        disp.style.display = "none";
+        return;
+      }
+      var menu = db[pSel.value][this.value];
+      document.getElementById("injuryTitle").textContent = this.value;
+      var list = document.getElementById("menuList");
+      list.innerHTML = "";
+
+      if (Array.isArray(menu) && menu.length > 0) {
+        menu.forEach(function(s) {
+          var li = document.createElement("li");
+          li.textContent = s;
+          list.appendChild(li);
+        });
+      } else {
+        var li = document.createElement("li");
+        li.textContent = "登録されているメニューがありません";
+        list.appendChild(li);
+      }
+
+      document.getElementById("videoLink").href = "https://www.youtube.com/results?search_query=" + encodeURIComponent(this.value + " リハビリ");
+      disp.style.display = "block";
+    };
+  }
+
+  // ゲーム結果を今日のカレンダーに記録
+  function recordGameToToday() {
+    var today = new Date();
+    var todayKey = today.getFullYear() + "-" + (today.getMonth() + 1) + "-" + today.getDate();
+    var c1 = document.getElementById('countP1').innerText;
+    var exMap = { squat: "スクワット", pushup: "腕立て伏せ", situp: "腹筋", highknee: "腿上げジャンプ" };
+    var currentEx = window.currentGameExercise ? exMap[window.currentGameExercise] : "AIトレーニング";
+    var recordText = currentEx + " " + c1 + "回達成！";
+
+    var partVal = document.getElementById("partSel").value || "全身・体幹";
+    var injuryVal = document.getElementById("injurySel").value || "AIゲームリハビリ";
+    var existing = userLogs[todayKey] || {};
+    var newMenu = existing.menu ? (existing.menu + " / " + recordText) : recordText;
+
+    userLogs[todayKey] = {
+      part: existing.part || partVal,
+      injury: existing.injury || injuryVal,
+      menu: newMenu,
+      pain: existing.pain || ""
+    };
+
+    viewYear = today.getFullYear();
+    viewMonth = today.getMonth() + 1;
+    renderCalendar();
+    renderHistoryList();
+    showLogDetail(todayKey);
+    saveCurrentLogToServer(todayKey, true);
+    switchTab('manage');
+  }
+
+  window.onload = function() {
+    try {
+      var saved = localStorage.getItem('rehab_logs_backup');
+      if (saved) userLogs = JSON.parse(saved);
+    } catch(e){}
+
+    var today = new Date();
+    var todayKey = today.getFullYear() + "-" + (today.getMonth() + 1) + "-" + today.getDate();
+    renderCalendar();
+    renderHistoryList();
+    showLogDetail(todayKey);
+
+    if (typeof google !== 'undefined' && google.script && google.script.run) {
+      google.script.run
+        .withSuccessHandler(function(jsonStr) {
+          if (jsonStr) {
+            try {
+              var parsed = JSON.parse(jsonStr);
+              db = Object.keys(parsed).length > 0 ? parsed : fallbackDb;
+              renderDropdowns();
+            } catch(e){ db = fallbackDb; renderDropdowns(); }
+          }
+        })
+        .getRehabDataFromSheet();
+
+      google.script.run
+        .withSuccessHandler(function(jsonLogs) {
+          if (jsonLogs) {
+            try {
+              userLogs = JSON.parse(jsonLogs);
+              renderCalendar();
+              renderHistoryList();
+              if (activeDateKey) showLogDetail(activeDateKey);
+            } catch(e){}
+          }
+        })
+        .getSavedLogs();
+    } else {
+      db = fallbackDb;
+      renderDropdowns();
+    }
+  };
+</script>
+
+<!-- ================= AIゲームスクリプト ================= -->
+<script type="module">
+  import { PoseLandmarker, FilesetResolver, DrawingUtils } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest";
+
+  const video = document.getElementById('webcam');
+  const canvas = document.getElementById('canvas');
+  const ctx = canvas.getContext('2d');
+  const startBtn = document.getElementById('startBtn');
+  const msg = document.getElementById('msg');
+  const aura = document.getElementById('aura');
+  const divider = document.getElementById('divider');
+  const ninjaBox = document.getElementById('ninjaBox');
+  const ninjaTimer = document.getElementById('ninjaTimer');
+  const gaugeBar = document.getElementById('gaugeBar');
+  const comboBanner = document.getElementById('comboBanner');
+  const kamehamehaBanner = document.getElementById('kamehamehaBanner');
+  const winBanner = document.getElementById('winBanner');
+  const countP1El = document.getElementById('countP1');
+  const countP2El = document.getElementById('countP2');
+  const p1Label = document.getElementById('p1Label');
+  const p2Card = document.getElementById('p2Card');
+  const timerEl = document.getElementById('timer');
+
+  const exSquat = document.getElementById('exSquat');
+  const exPushup = document.getElementById('exPushup');
+  const exSitup = document.getElementById('exSitup');
+  const exHighKnee = document.getElementById('exHighKnee');
+  const normalModeBtn = document.getElementById('normalModeBtn');
+  const challengeModeBtn = document.getElementById('challengeModeBtn');
+  const vsModeBtn = document.getElementById('vsModeBtn');
+
+  let poseLandmarker = null;
+  let visionResolver = null;
+  let exercise = "squat";
+  window.currentGameExercise = "squat";
+  let currentMode = "normal";
+
+  let countP1 = 0;
+  let countP2 = 0;
+  let comboCount = 0;
+  let lastRepTime = 0;
+  let isDownP1 = false;
+  let isDownP2 = false;
+
+  let timeLeft = 30;
+  let timerInterval = null;
+  let lastVideoTime = -1;
+  let isPlaying = false;
+  let isSaiyan = false;
+  let drawingUtils = null;
+
+  let isNinjaMission = false;
+  let ninjaCountDown = 3;
+  let ninjaTimerInterval = null;
+
+  async function initPoseLandmarker(targetPoses = 1) {
+    startBtn.disabled = true;
+    startBtn.innerText = "AI準備中...";
+    if (!visionResolver) {
+      visionResolver = await FilesetResolver.forVisionTasks(
+        "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@latest/wasm"
+      );
+    }
+    if (poseLandmarker) {
+      poseLandmarker.close();
+    }
+    poseLandmarker = await PoseLandmarker.createFromOptions(visionResolver, {
+      baseOptions: {
+        modelAssetPath: `https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task`,
+        delegate: "GPU"
+      },
+      runningMode: "VIDEO",
+      numPoses: targetPoses
+    });
+
+    drawingUtils = new DrawingUtils(ctx);
+    startBtn.innerText = "測定スタート（カメラ許可）";
+    startBtn.disabled = false;
+    if (!isPlaying) {
+      msg.innerText = targetPoses === 2
+        ? "⚔️ 2人同時対戦！左右に分かれて「測定スタート」"
+        : "「測定スタート」を押してください（1人専用モード）";
+    }
+  }
+
+  initPoseLandmarker(1);
+
+  function playKamehamehaSound() {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContext) return;
+    const ctxAudio = new AudioContext();
+
+    const osc = ctxAudio.createOscillator();
+    const gain = ctxAudio.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(80, ctxAudio.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(1200, ctxAudio.currentTime + 0.8);
+    gain.gain.setValueAtTime(0.5, ctxAudio.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.01, ctxAudio.currentTime + 0.8);
+    osc.connect(gain);
+    gain.connect(ctxAudio.destination);
+    osc.start(ctxAudio.currentTime);
+    osc.stop(ctxAudio.currentTime + 0.8);
+
+    setTimeout(() => {
+      const bufferSize = ctxAudio.sampleRate * 1.5;
+      const buffer = ctxAudio.createBuffer(1, bufferSize, ctxAudio.sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+
+      const noise = ctxAudio.createBufferSource();
+      noise.buffer = buffer;
+      const noiseGain = ctxAudio.createGain();
+      noiseGain.gain.setValueAtTime(1.0, ctxAudio.currentTime);
+      noiseGain.gain.exponentialRampToValueAtTime(0.01, ctxAudio.currentTime + 1.5);
+      noise.connect(noiseGain);
+      noiseGain.connect(ctxAudio.destination);
+      noise.start(ctxAudio.currentTime);
+    }, 400);
+  }
+
+  function playSaiyanSound() {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContext) return;
+    const ctxAudio = new AudioContext();
+    const osc = ctxAudio.createOscillator();
+    const gain = ctxAudio.createGain();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(100, ctxAudio.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(800, ctxAudio.currentTime + 1.2);
+    gain.gain.setValueAtTime(0.8, ctxAudio.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.01, ctxAudio.currentTime + 1.2);
+    osc.connect(gain);
+    gain.connect(ctxAudio.destination);
+    osc.start(ctxAudio.currentTime);
+    osc.stop(ctxAudio.currentTime + 1.2);
+  }
+
+  function playExplosionSound() {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContext) return;
+    const ctxAudio = new AudioContext();
+
+    const subOsc = ctxAudio.createOscillator();
+    const subGain = ctxAudio.createGain();
+    subOsc.type = 'sine';
+    subOsc.frequency.setValueAtTime(150, ctxAudio.currentTime);
+    subOsc.frequency.exponentialRampToValueAtTime(25, ctxAudio.currentTime + 1.2);
+    subGain.gain.setValueAtTime(1.0, ctxAudio.currentTime);
+    subGain.gain.exponentialRampToValueAtTime(0.01, ctxAudio.currentTime + 1.2);
+    subOsc.connect(subGain);
+    subGain.connect(ctxAudio.destination);
+    subOsc.start(ctxAudio.currentTime);
+    subOsc.stop(ctxAudio.currentTime + 1.2);
+
+    const bufferSize = ctxAudio.sampleRate * 1.2;
+    const buffer = ctxAudio.createBuffer(1, bufferSize, ctxAudio.sampleRate);
+    const data = buffer.getChannelData(0);
+    for (let i = 0; i < bufferSize; i++) data[i] = Math.random() * 2 - 1;
+
+    const noise = ctxAudio.createBufferSource();
+    noise.buffer = buffer;
+    const gain = ctxAudio.createGain();
+    gain.gain.setValueAtTime(1.0, ctxAudio.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.01, ctxAudio.currentTime + 1.2);
+    noise.connect(gain);
+    gain.connect(ctxAudio.destination);
+    noise.start(ctxAudio.currentTime);
+  }
+
+  function playNinjaSuccessSound() {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContext) return;
+    const ctxAudio = new AudioContext();
+    const osc = ctxAudio.createOscillator();
+    const gain = ctxAudio.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(587.33, ctxAudio.currentTime);
+    osc.frequency.setValueAtTime(880, ctxAudio.currentTime + 0.15);
+    gain.gain.setValueAtTime(0.5, ctxAudio.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.01, ctxAudio.currentTime + 0.4);
+    osc.connect(gain);
+    gain.connect(ctxAudio.destination);
+    osc.start(ctxAudio.currentTime);
+    osc.stop(ctxAudio.currentTime + 0.4);
+  }
+
+  function playFartSound() {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContext) return;
+    const ctxAudio = new AudioContext();
+    const osc = ctxAudio.createOscillator();
+    const gain = ctxAudio.createGain();
+    const filter = ctxAudio.createBiquadFilter();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(180, ctxAudio.currentTime);
+    osc.frequency.exponentialRampToValueAtTime(35, ctxAudio.currentTime + 0.45);
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(600, ctxAudio.currentTime);
+    filter.frequency.linearRampToValueAtTime(100, ctxAudio.currentTime + 0.45);
+    gain.gain.setValueAtTime(0.9, ctxAudio.currentTime);
+    gain.gain.exponentialRampToValueAtTime(0.01, ctxAudio.currentTime + 0.45);
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctxAudio.destination);
+    osc.start(ctxAudio.currentTime);
+    osc.stop(ctxAudio.currentTime + 0.45);
+  }
+
+  function speakKamehameha() {
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance("かめはめ波ーーーーーっ！！！");
+      u.lang = 'ja-JP'; u.pitch = 0.4; u.rate = 1.1; u.volume = 1.0;
+      window.speechSynthesis.speak(u);
+    }
+  }
+
+  function speakCombo(comboNum) {
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      const text = comboNum === 10 ? "メガばくはつコンボ！ 10！" : `コンボ！ ${comboNum}！`;
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'ja-JP'; u.pitch = 0.2; u.rate = 1.4;
+      window.speechSynthesis.speak(u);
+    }
+  }
+
+  function speak(text) {
+    if ('speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      u.lang = 'ja-JP';
+      window.speechSynthesis.speak(u);
+    }
+  }
+
+  function showComboUI(text) {
+    comboBanner.innerText = text;
+    comboBanner.classList.add('active');
+    setTimeout(() => { comboBanner.classList.remove('active'); }, 700);
+  }
+
+  function showKamehamehaUI() {
+    kamehamehaBanner.classList.add('active');
+    setTimeout(() => { kamehamehaBanner.classList.remove('active'); }, 1200);
+  }
+
+  function triggerNinjaMission() {
+    isNinjaMission = true;
+    ninjaCountDown = 3;
+    ninjaTimer.innerText = ninjaCountDown;
+    ninjaBox.classList.add('active');
+    speak("忍びの術！そのままとまれ！");
+
+    ninjaTimerInterval = setInterval(() => {
+      ninjaCountDown--;
+      ninjaTimer.innerText = ninjaCountDown;
+
+      if (ninjaCountDown <= 0) {
+        clearInterval(ninjaTimerInterval);
+        isNinjaMission = false;
+        ninjaBox.classList.remove('active');
+        playNinjaSuccessSound();
+        msg.innerText = "🥷 術・大成功！！見事なり！";
+        speak("術、大成功！あっぱれ！");
+      }
+    }, 1000);
+  }
+
+  function getAngle(p1, p2, p3) {
+    const rad = Math.atan2(p3.y - p2.y, p3.x - p2.x) - Math.atan2(p1.y - p2.y, p1.x - p2.x);
+    let deg = Math.abs((rad * 180) / Math.PI);
+    if (deg > 180) deg = 360 - deg;
+    return Math.round(deg);
+  }
+
+  function setExercise(type) {
+    if (isPlaying) return;
+    exercise = type;
+    window.currentGameExercise = type;
+    exSquat.classList.toggle('active-exercise', type === 'squat');
+    exPushup.classList.toggle('active-exercise', type === 'pushup');
+    exSitup.classList.toggle('active-exercise', type === 'situp');
+    exHighKnee.classList.toggle('active-exercise', type === 'highknee');
+  }
+
+  exSquat.addEventListener('click', () => setExercise('squat'));
+  exPushup.addEventListener('click', () => setExercise('pushup'));
+  exSitup.addEventListener('click', () => setExercise('situp'));
+  exHighKnee.addEventListener('click', () => setExercise('highknee'));
+
+  normalModeBtn.addEventListener('click', async () => {
+    if (isPlaying) return;
+    currentMode = "normal";
+    normalModeBtn.classList.add('active-mode');
+    challengeModeBtn.classList.remove('active-mode');
+    vsModeBtn.classList.remove('active-mode');
+    divider.style.display = "none";
+    p1Label.innerText = "1P 回数";
+    p2Card.style.opacity = "0.3";
+    timerEl.innerText = "--";
+    await initPoseLandmarker(1);
+  });
+
+  challengeModeBtn.addEventListener('click', async () => {
+    if (isPlaying) return;
+    currentMode = "challenge";
+    challengeModeBtn.classList.add('active-mode');
+    normalModeBtn.classList.remove('active-mode');
+    vsModeBtn.classList.remove('active-mode');
+    divider.style.display = "none";
+    p1Label.innerText = "1P 回数";
+    p2Card.style.opacity = "0.3";
+    timerEl.innerText = "30";
+    await initPoseLandmarker(1);
+  });
+
+  vsModeBtn.addEventListener('click', async () => {
+    if (isPlaying) return;
+    currentMode = "vs";
+    vsModeBtn.classList.add('active-mode');
+    normalModeBtn.classList.remove('active-mode');
+    challengeModeBtn.classList.remove('active-mode');
+    divider.style.display = "block";
+    p1Label.innerText = "1P (左)";
+    p2Card.style.opacity = "1";
+    timerEl.innerText = "--";
+    await initPoseLandmarker(2);
+  });
+
+  async function predictWebcam() {
+    canvas.width = video.videoWidth || 640;
+    canvas.height = video.videoHeight || 480;
+
+    if (lastVideoTime !== video.currentTime && poseLandmarker) {
+      lastVideoTime = video.currentTime;
+      const startTimeMs = performance.now();
+      const results = poseLandmarker.detectForVideo(video, startTimeMs);
+
+      ctx.save();
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      if (results.landmarks && isPlaying) {
+        const activePoses = currentMode === "vs" ? results.landmarks : results.landmarks.slice(0, 1);
+
+        activePoses.forEach((landmarks) => {
+          const hipX = landmarks[24].x;
+          const isP1 = (currentMode !== "vs") || (hipX < 0.5);
+          const color = isP1 ? "#FF1744" : "#38BDF8";
+
+          drawingUtils.drawConnectors(landmarks, PoseLandmarker.POSE_CONNECTIONS, { color: color, lineWidth: 4 });
+          drawingUtils.drawLandmarks(landmarks, { color: "#FFFFFF", lineWidth: 2, radius: 4 });
+
+          let deg = 0;
+          if (exercise === "squat") deg = getAngle(landmarks[24], landmarks[26], landmarks[28]);
+          else if (exercise === "pushup") deg = getAngle(landmarks[12], landmarks[14], landmarks[16]);
+          else if (exercise === "situp") deg = getAngle(landmarks[12], landmarks[24], landmarks[26]);
+          else if (exercise === "highknee") deg = Math.min(getAngle(landmarks[23], landmarks[25], landmarks[27]), getAngle(landmarks[24], landmarks[26], landmarks[28]));
+
+          const targetDown = exercise === "pushup" ? 90 : (exercise === "situp" ? 110 : 100);
+          const targetUp = exercise === "highknee" ? 140 : 150;
+
+          if (isNinjaMission && currentMode !== "vs" && deg > targetUp) {
+            clearInterval(ninjaTimerInterval);
+            isNinjaMission = false;
+            ninjaBox.classList.remove('active');
+            msg.innerText = "❌ 忍びの術失敗！動いちゃダメ！";
+            speak("しっぱい！うごいちゃだめ！");
+          }
+
+          if (isP1) {
+            if (deg < targetDown && !isDownP1 && !isNinjaMission) {
+              isDownP1 = true;
+              countP1++;
+              countP1El.innerText = countP1;
+
+              const progress = Math.min((countP1 / 10) * 100, 100);
+              gaugeBar.style.width = progress + "%";
+
+              const now = Date.now();
+              if (now - lastRepTime < 4500) comboCount++;
+              else comboCount = 1;
+              lastRepTime = now;
+
+              if (currentMode === "vs") {
+                if (exercise === "squat") playFartSound();
+                if (countP1 >= 10) triggerWin("1P");
+              } else {
+                if (countP1 === 10) {
+                  isSaiyan = true;
+                  aura.classList.add('active');
+                  playSaiyanSound();
+                  msg.innerText = "⚡️ スーパーサイヤ人に変身完了！！！";
+                  speak("スーパーサイヤ人に変身！覚醒！");
+                } else if (countP1 === 4 || countP1 === 8) {
+                  triggerNinjaMission();
+                } else if (isSaiyan && comboCount === 10) {
+                  playKamehamehaSound();
+                  showKamehamehaUI();
+                  speakKamehameha();
+                  msg.innerText = "🖐️💥 かめはめ波ーーーーーっ！！！";
+                } else if (comboCount === 10) {
+                  playExplosionSound();
+                  showComboUI("💣 MEGA EXPLOSION 10 !!!");
+                  speakCombo(10);
+                  msg.innerText = "💣 超メガ大爆発コンボ達成！！！";
+                } else if (comboCount >= 3) {
+                  showComboUI(`🔥 COMBO x${comboCount} !!`);
+                  speakCombo(comboCount);
+                  msg.innerText = `🔥 ${comboCount} COMBO !!!`;
+                } else {
+                  if (exercise === "squat") {
+                    playFartSound();
+                    msg.innerText = "💨 爆音おなら！ナイススクワット！";
+                  } else {
+                    speak(countP1 + "回！");
+                    msg.innerText = `ナイス！ ${countP1}回！`;
+                  }
+                }
+              }
+            } else if (deg > targetUp && isDownP1) {
+              isDownP1 = false;
+            }
+          } else {
+            if (deg < targetDown && !isDownP2) {
+              isDownP2 = true;
+              countP2++;
+              countP2El.innerText = countP2;
+              if (exercise === "squat") playFartSound();
+              if (currentMode === "vs" && countP2 >= 10) triggerWin("2P");
+            } else if (deg > targetUp && isDownP2) {
+              isDownP2 = false;
+            }
+          }
+        });
+      }
+      ctx.restore();
+    }
+
+    if (isPlaying) {
+      window.requestAnimationFrame(predictWebcam);
+    }
+  }
+
+  function startChallengeTimer() {
+    timeLeft = 30;
+    timerEl.innerText = timeLeft;
+    speak("30秒アタック、スタート！");
+
+    timerInterval = setInterval(() => {
+      timeLeft--;
+      timerEl.innerText = timeLeft;
+
+      if (timeLeft <= 0) {
+        clearInterval(timerInterval);
+        isPlaying = false;
+        playExplosionSound();
+        msg.innerText = `タイムアップ！記録は ${countP1} 回です！`;
+        setTimeout(() => {
+          speak(`終了です！記録は ${countP1} 回でした！お疲れ様でした！`);
+        }, 600);
+        startBtn.style.display = "inline-block";
+        startBtn.innerText = "もう一度やる";
+      }
+    }, 1000);
+  }
+
+  function triggerWin(winner) {
+    isPlaying = false;
+    playExplosionSound();
+    winBanner.innerHTML = `👑 ${winner} WIN!!<br><span style="font-size:1rem; color:#fff;">かめはめ波でノックアウト！</span>`;
+    winBanner.classList.add('active');
+    speak(`勝者！ ${winner}！ おめでとうございます！`);
+
+    setTimeout(() => {
+      startBtn.style.display = "inline-block";
+      startBtn.innerText = "もう一度対戦する";
+    }, 1500);
+  }
+
+  startBtn.addEventListener('click', async () => {
+    if (timerInterval) clearInterval(timerInterval);
+    if (ninjaTimerInterval) clearInterval(ninjaTimerInterval);
+    countP1 = 0; countP2 = 0; comboCount = 0; lastRepTime = 0;
+    isDownP1 = false; isDownP2 = false; isSaiyan = false; isNinjaMission = false;
+    countP1El.innerText = "0"; countP2El.innerText = "0";
+    gaugeBar.style.width = "0%";
+    aura.classList.remove('active');
+    winBanner.classList.remove('active');
+    ninjaBox.classList.remove('active');
+
+    if (!video.srcObject) {
+      msg.innerText = "カメラ起動中...";
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
+      video.srcObject = stream;
+      video.addEventListener("loadeddata", () => {
+        runSession();
+      }, { once: true });
+    } else {
+      runSession();
+    }
+  });
+
+  function runSession() {
+    isPlaying = true;
+    startBtn.style.display = "none";
+
+    if (currentMode === "vs") {
+      divider.style.display = "block";
+      msg.innerText = "⚔️ 2人同時対戦！先に10回達成した方の勝ち！";
+      speak("2人同時対戦スタート！先に10回達成しろ！");
+    } else if (currentMode === "challenge") {
+      divider.style.display = "none";
+      startChallengeTimer();
+    } else {
+      divider.style.display = "none";
+      msg.innerText = "トレーニングスタート！";
+      speak("トレーニングスタート！限界をこえろ！");
+    }
+
+    predictWebcam();
+  }
+</script>
+</body>
+</html>
